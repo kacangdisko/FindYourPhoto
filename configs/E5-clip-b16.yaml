@@ -1,4 +1,5 @@
 # E5: CLIP ViT-B/16, same recipe as the baseline
 run: E5-clip-b16
 model: clip-b16
+grad_checkpointing: "on"  # bs 256 does not fit in 22 GB without it (pilot, L4)
 seeds: [0, 1, 2]
