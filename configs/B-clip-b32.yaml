@@ -1,0 +1,10 @@
+# Baseline B: CLIP ViT-B/32, full fine-tune (plan §5.7). Every experiment changes one setting of this.
+run: B-clip-b32
+model: clip-b32
+strategy: full
+lr: 1.0e-5
+batch_size: 256
+epochs: 10
+patience: 3
+augment: crop
+seeds: [0, 1, 2]

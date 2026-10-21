@@ -1,0 +1,7 @@
+# E1c: LoRA rank 16 on attention q/v of both towers.
+# Uses lr 1e-4, the usual range for LoRA adapters (stated in the report).
+run: E1-lora
+strategy: lora
+lora_rank: 16
+lr: 1.0e-4
+seeds: [0, 1]

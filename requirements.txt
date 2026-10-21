@@ -4,7 +4,9 @@ imagehash
 matplotlib
 numpy
 pandas
+peft
 pillow
+pyyaml
 scikit-learn
 torch
 torchvision

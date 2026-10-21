@@ -1,0 +1,5 @@
+# E1b: unfreeze the last 2 blocks of each tower + final norms + projections.
+run: E1-partial
+strategy: partial
+partial_blocks: 2
+seeds: [0, 1]

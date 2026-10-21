@@ -4,11 +4,14 @@ from pathlib import Path
 
 import pandas as pd
 
+COLUMNS = ["run", "eval", "setting", "metric", "value"]
 KEY = ["run", "eval"]
 
 
 def load(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path, dtype={"setting": str}) if path.exists() else pd.DataFrame()
+    if not path.exists():
+        return pd.DataFrame(columns=COLUMNS)
+    return pd.read_csv(path, dtype={"setting": str}, keep_default_na=False, na_values={"value": [""]})
 
 
 def log(rows: pd.DataFrame, path: Path) -> pd.DataFrame:
@@ -34,3 +37,36 @@ def table(df: pd.DataFrame, eval_: str, metric: str = "R@10") -> pd.DataFrame:
     """Runs × settings for one eval and metric."""
     sub = df[(df["eval"] == eval_) & (df["metric"] == metric)]
     return sub.pivot(index="run", columns="setting", values="value")
+
+
+SUMMARY = {  # label: (eval, setting or None for any, metric)
+    "R@1": ("flickr_test", "clean", "R@1"),
+    "R@5": ("flickr_test", "clean", "R@5"),
+    "R@10": ("flickr_test", "clean", "R@10"),
+    "MRR": ("flickr_test", "clean", "MRR"),
+    "R@10 @30k": ("archivesim", "30000", "R@10"),
+    "COCO R@10": ("coco_test", "clean", "R@10"),
+    "best epoch": ("train", None, "best_epoch"),
+    "train min": ("train", None, "train_minutes"),
+    "trainable M": ("compute", None, "params_trainable"),
+}
+
+
+def summary(df: pd.DataFrame, configs: list[str]) -> pd.DataFrame:
+    """Mean ± std over seeds for each config (run ids are '<config>-s<seed>' or a plain name)."""
+    configs = list(dict.fromkeys(configs))  # drop repeats, keep order
+    df = df.assign(config=df["run"].str.replace(r"-s\d+$", "", regex=True))
+    df = df[df["config"].isin(configs)]
+    cols = {}
+    for label, (eval_, setting, metric) in SUMMARY.items():
+        sub = df[(df["eval"] == eval_) & (df["metric"] == metric)]
+        if setting is not None:
+            sub = sub[sub["setting"] == setting]
+        g = sub.groupby("config")["value"]
+        scale = 1e-6 if label == "trainable M" else 1
+        digits = 3 if label == "MRR" else 1
+        cols[label] = pd.Series({c: f"{m * scale:.{digits}f}" + (f" ± {s * scale:.{digits}f}" if n > 1 else "")
+                                 for c, m, s, n in zip(g.mean().index, g.mean(), g.std().fillna(0), g.count())})
+    table = pd.DataFrame(cols)
+    table.insert(0, "seeds", df[df["eval"] == "flickr_test"].groupby("config")["run"].nunique())
+    return table.reindex([c for c in configs if c in table.index])

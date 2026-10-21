@@ -1,0 +1,4 @@
+# E2: learning rate 5e-5 (baseline 1e-5)
+run: E2-lr5e-5
+lr: 5.0e-5
+seeds: [0, 1]

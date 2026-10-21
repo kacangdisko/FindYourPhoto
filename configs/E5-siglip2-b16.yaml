@@ -1,0 +1,4 @@
+# E5: SigLIP 2 B/16, same recipe as the baseline, trained with its own sigmoid loss
+run: E5-siglip2-b16
+model: siglip2-b16
+seeds: [0, 1]

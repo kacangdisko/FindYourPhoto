@@ -9,9 +9,10 @@ Deep Learning final project (COMP6826001).
 ```
 src/         shared code used by every notebook
 notebooks/   one notebook per stage, run on Google Colab
+configs/     one YAML per training run (baseline and experiments)
 ```
 
-Later stages add `configs/` (one YAML per training run) and `app/` (the offline search app).
+A later stage adds `app/` (the offline search app).
 
 Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/`. Git holds code only.
 
@@ -27,6 +28,8 @@ Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/
 |---|---|---|
 | `01_data_prep` | CPU | Download Flickr30k and COCO val2014, clean, deduplicate, resize, build ArchiveSim and the user-study gallery |
 | `02_eval_zero_shot` | L4 GPU | Zero-shot references (R0 CLIP B/32, CLIP B/16, SigLIP 2) through the full evaluation suite |
+| `03_scratch` | L4 GPU | From-scratch reference R1 (ResNet-18 + small Transformer) |
+| `04_finetune` | L4 GPU | Baseline and experiments E1–E6 from `configs/`, with a pilot mode for timing |
 
 Run them in order. Each notebook reads only what earlier notebooks saved to Drive.
 

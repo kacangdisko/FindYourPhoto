@@ -1,0 +1,6 @@
+# E1a: train only the projection layers and temperature, towers frozen.
+# Uses lr 1e-4: freshly adapted linear layers barely move at 1e-5 in ~1.1k steps (stated in the report).
+run: E1-projection
+strategy: projection
+lr: 1.0e-4
+seeds: [0, 1]

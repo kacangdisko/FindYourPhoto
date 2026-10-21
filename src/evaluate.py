@@ -42,7 +42,7 @@ def encode_texts(model, texts: list[str], batch_size: int = 1024) -> torch.Tenso
 @torch.no_grad()
 def target_ranks(text_emb, image_emb, targets, chunk: int = 1024) -> np.ndarray:
     """1-based rank of each query's target image (targets: gallery index per query)."""
-    targets = torch.as_tensor(targets, device=image_emb.device)
+    targets = torch.tensor(np.asarray(targets), device=image_emb.device)
     out = []
     for s in range(0, len(text_emb), chunk):
         sims = text_emb[s:s + chunk] @ image_emb.T
@@ -54,7 +54,7 @@ def target_ranks(text_emb, image_emb, targets, chunk: int = 1024) -> np.ndarray:
 @torch.no_grad()
 def multi_target_ranks(text_emb, image_emb, positive: np.ndarray, chunk: int = 1024) -> np.ndarray:
     """1-based rank of the best-scoring positive, ignoring other positives (positive: bool Q×N)."""
-    positive = torch.as_tensor(positive, device=image_emb.device)
+    positive = torch.tensor(positive, device=image_emb.device)
     out = []
     for s in range(0, len(text_emb), chunk):
         sims = text_emb[s:s + chunk] @ image_emb.T
@@ -118,14 +118,14 @@ class EvalSuite:
         q = captions[captions["image_id"].isin(index)].reset_index(drop=True)
         return ids, q, q["image_id"].map(index).to_numpy()
 
-    def _paths(self, ids):
+    def paths(self, ids):
         return [image_path(self.root, i) for i in ids]
 
     def split_ranks(self, model, split: str = "val") -> np.ndarray:
         """Flickr30k val/test ranks; used for early stopping during training."""
         ids, q, targets = self.flickr[split]
         txt = encode_texts(model, q["caption"].tolist())
-        return target_ranks(txt, encode_images(model, self._paths(ids), ids), targets)
+        return target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
 
     def run_all(self, model, run: str, verbose: bool = True) -> tuple[pd.DataFrame, dict]:
         """Returns (metric rows, per-query rank tables)."""
@@ -139,20 +139,20 @@ class EvalSuite:
         # clean Flickr30k test
         ids, q, targets = self.flickr["test"]
         txt = encode_texts(model, q["caption"].tolist())
-        r = target_ranks(txt, encode_images(model, self._paths(ids), ids), targets)
+        r = target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
         add("flickr_test", "clean", r)
         ranks["flickr_test"] = q.assign(rank=r)
 
         # robustness: same queries, every gallery image corrupted
         for name in corruptions.SEEN + corruptions.UNSEEN:
             for sev in (1, 2, 3):
-                img = encode_images(model, self._paths(ids), ids, corruption=(name, sev))
+                img = encode_images(model, self.paths(ids), ids, corruption=(name, sev))
                 add("robustness", f"{name}/{sev}", target_ranks(txt, img, targets))
 
         # scalability and bursts on ArchiveSim (encode the largest gallery once)
         gal = select_gallery(self.archive, max(self.sizes), bursts=True).reset_index(drop=True)
         gal_ids = gal["image_id"].tolist()
-        gal_emb = encode_images(model, self._paths(gal_ids), gal_ids)
+        gal_emb = encode_images(model, self.paths(gal_ids), gal_ids)
 
         burst_parents = set(gal.loc[gal["role"] == "burst", "parent_id"])
         bq = q["image_id"].isin(burst_parents).to_numpy()
@@ -181,7 +181,7 @@ class EvalSuite:
         # forgetting: COCO 5k test, never trained on
         ids, q, targets = self.coco
         txt = encode_texts(model, q["caption"].tolist())
-        r = target_ranks(txt, encode_images(model, self._paths(ids), ids), targets)
+        r = target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
         add("coco_test", "clean", r)
         ranks["coco_test"] = q.assign(rank=r)
 
