@@ -309,6 +309,7 @@ def run_config(cfg: Config, suite: EvalSuite, meta: dict, image_root: Path, driv
                seeds=None, pilot: bool = False, cu_per_hour: float = 5.0) -> None:
     """Train and fully evaluate every seed of a config; finished seeds are skipped."""
     runs_csv = drive.results / "runs.csv"
+    _check_gpu_free()
     for seed in seeds if seeds is not None else cfg.seeds:
         run_id = f"{cfg.run}-s{seed}"
         done = results.load(runs_csv)
@@ -334,6 +335,18 @@ def run_config(cfg: Config, suite: EvalSuite, meta: dict, image_root: Path, driv
         del model
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+
+
+def _check_gpu_free(limit_gb: float = 1.0) -> None:
+    """Stop early if an earlier crash still holds GPU memory in this session."""
+    if not torch.cuda.is_available():
+        return
+    gc.collect()
+    torch.cuda.empty_cache()
+    used = torch.cuda.memory_allocated() / 1e9
+    if used > limit_gb:
+        raise RuntimeError(f"{used:.1f} GB of GPU memory is still held by an earlier run. "
+                           "Use Runtime → Restart session, then run all cells again.")
 
 
 def _keep_best_checkpoint(cfg: Config, seed: int, score: float, state: dict, ckpt_dir: Path) -> None:
