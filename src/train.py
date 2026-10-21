@@ -1,5 +1,6 @@
 """Training loop shared by every run: R1 from scratch, baseline B and experiments E1–E6 (plan §5–6, §8)."""
 
+import gc
 import json
 import math
 import os
@@ -23,6 +24,7 @@ from .losses import contrastive_loss, in_batch_accuracy
 from .models import build
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")  # tokenizer runs in the main process only
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
 
 RESUME_EVERY_MIN = 15  # resume checkpoints are large; save at most this often
 
@@ -228,12 +230,17 @@ def train_seed(cfg: Config, seed: int, suite: EvalSuite, meta: dict, image_root:
         pairs.set_epoch(epoch)
         t0, n, sums = time.time(), 0, {"loss": 0.0, "acc": 0.0, "grad_norm": 0.0}
         for images, captions in loader:
+            out_of_memory = False
             try:
                 loss, logits = step(images, captions)
             except torch.cuda.OutOfMemoryError:
                 if cfg.grad_checkpointing != "auto" or grad_ckpt:
                     raise
+                out_of_memory = True
+            if out_of_memory:
+                # Retry outside the except block: the traceback keeps the failed step's activations alive
                 optimizer.zero_grad(set_to_none=True)
+                gc.collect()
                 torch.cuda.empty_cache()
                 model.enable_gradient_checkpointing()
                 grad_ckpt = True

@@ -1,4 +1,5 @@
 # E5: SigLIP 2 B/16, same recipe as the baseline, trained with its own sigmoid loss
 run: E5-siglip2-b16
 model: siglip2-b16
+grad_checkpointing: "on"  # bs 256 does not fit in 22 GB without it (pilot, L4)
 seeds: [0, 1]
