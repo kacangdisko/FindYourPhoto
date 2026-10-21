@@ -26,6 +26,7 @@ Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/
 | Notebook | Runtime | Purpose |
 |---|---|---|
 | `01_data_prep` | CPU | Download Flickr30k and COCO val2014, clean, deduplicate, resize, build ArchiveSim and the user-study gallery |
+| `02_eval_zero_shot` | L4 GPU | Zero-shot references (R0 CLIP B/32, CLIP B/16, SigLIP 2) through the full evaluation suite |
 
 Run them in order. Each notebook reads only what earlier notebooks saved to Drive.
 
