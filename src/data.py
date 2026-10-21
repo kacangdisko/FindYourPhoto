@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from PIL import Image
 from torch.utils.data import Dataset
@@ -41,6 +42,24 @@ def load_meta(meta: Path) -> dict[str, pd.DataFrame]:
     }
 
 
+def load_cifar100(root: Path) -> dict:
+    """CIFAR-100 test set: the out-of-domain forgetting probe (plan §7.2). Downloaded once to `root`."""
+    try:
+        from torchvision.datasets import CIFAR100
+
+        ds = CIFAR100(root, train=False, download=True)
+        images, labels, classes = ds.data, np.asarray(ds.targets), ds.classes
+    except Exception as e:  # original host unreachable: same test set mirrored on Hugging Face
+        print(f"torchvision download failed ({e}); using the Hugging Face copy")
+        from datasets import load_dataset
+
+        ds = load_dataset("uoft-cs/cifar100", split="test", cache_dir=str(root / "hf"))
+        images = np.stack([np.asarray(im.convert("RGB")) for im in ds["img"]])
+        labels = np.asarray(ds["fine_label"])
+        classes = ds.features["fine_label"].names
+    return {"images": images, "labels": labels, "classes": [c.replace("_", " ") for c in classes]}
+
+
 def eval_transform(mean, std, size: int = 224) -> T.Compose:
     """Resize the stored 256 px square to the model's input size, as in its own preprocessing."""
     return T.Compose([
@@ -67,3 +86,17 @@ class ImageDataset(Dataset):
             name, severity = self.corruption
             im = corruptions.corrupt(im, name, severity, key=self.keys[i])
         return self.transform(im)
+
+
+class ArrayDataset(Dataset):
+    """Images held in memory as an (N, H, W, 3) uint8 array."""
+
+    def __init__(self, images: np.ndarray, transform):
+        self.images = images
+        self.transform = transform
+
+    def __len__(self):
+        return len(self.images)
+
+    def __getitem__(self, i):
+        return self.transform(Image.fromarray(self.images[i]))

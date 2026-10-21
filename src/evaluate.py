@@ -7,13 +7,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from . import config, corruptions
 from .archive import select_gallery
-from .data import ImageDataset, eval_transform, image_path
+from .data import ArrayDataset, ImageDataset, eval_transform, image_path
 
 KS = (1, 5, 10)
+EVALS = ("flickr_test", "robustness", "archivesim", "bursts", "coco_test", "cifar100")
+FLICKR_TEST_EVALS = {"flickr_test", "robustness", "archivesim", "bursts"}
+
+# Prompt ensemble for zero-shot classification, a subset of CLIP's CIFAR templates
+CIFAR_TEMPLATES = ("a photo of a {}.", "a blurry photo of a {}.", "a low resolution photo of a {}.",
+                   "a photo of the small {}.", "a photo of the big {}.")
 
 
 def _autocast(device: torch.device):
@@ -21,14 +28,17 @@ def _autocast(device: torch.device):
 
 
 @torch.no_grad()
-def encode_images(model, paths, keys=None, corruption=None, batch_size: int = 256,
-                  workers: int | None = None) -> torch.Tensor:
+def encode_dataset(model, ds, batch_size: int = 256, workers: int | None = None) -> torch.Tensor:
     model.eval()
-    ds = ImageDataset(paths, eval_transform(model.mean, model.std, model.image_size), keys, corruption)
     loader = DataLoader(ds, batch_size=batch_size, num_workers=os.cpu_count() if workers is None else workers,
                         pin_memory=model.device.type == "cuda")
     with _autocast(model.device):
         return torch.cat([model.encode_image(x) for x in loader])
+
+
+def encode_images(model, paths, keys=None, corruption=None, **kwargs) -> torch.Tensor:
+    transform = eval_transform(model.mean, model.std, model.image_size)
+    return encode_dataset(model, ImageDataset(paths, transform, keys, corruption), **kwargs)
 
 
 @torch.no_grad()
@@ -62,6 +72,20 @@ def multi_target_ranks(text_emb, image_emb, positive: np.ndarray, chunk: int = 1
         best = sims.masked_fill(~pos, float("-inf")).max(1, keepdim=True).values
         out.append(((sims > best) & ~pos).sum(1) + 1)
     return torch.cat(out).cpu().numpy()
+
+
+@torch.no_grad()
+def zero_shot_accuracy(model, cifar: dict) -> dict:
+    """Zero-shot classification: each image gets the class whose averaged prompt embedding is closest."""
+    img = encode_dataset(model, ArrayDataset(cifar["images"], eval_transform(model.mean, model.std, model.image_size)))
+    prompts = [t.format(c) for c in cifar["classes"] for t in CIFAR_TEMPLATES]
+    txt = encode_texts(model, prompts).view(len(cifar["classes"]), len(CIFAR_TEMPLATES), -1)
+    class_emb = F.normalize(txt.mean(1), dim=-1)
+    top5 = (img @ class_emb.T).topk(5, dim=1).indices.cpu()
+    labels = torch.tensor(cifar["labels"])
+    return {"acc@1": float((top5[:, 0] == labels).float().mean() * 100),
+            "acc@5": float((top5 == labels[:, None]).any(1).float().mean() * 100),
+            "n": len(labels)}
 
 
 def metrics(ranks) -> dict:
@@ -102,9 +126,10 @@ def compute_rows(model, run: str) -> pd.DataFrame:
 class EvalSuite:
     """All evaluations from plan §7.2 except the user-study queries."""
 
-    def __init__(self, meta: dict, image_root: Path, sizes=config.ARCHIVE_SIZES):
+    def __init__(self, meta: dict, image_root: Path, cifar: dict | None = None, sizes=config.ARCHIVE_SIZES):
         self.root = image_root
         self.sizes = sizes
+        self.cifar = cifar
         f, fc = meta["flickr"], meta["flickr_captions"]
         self.flickr = {s: self._queries(f.loc[f["split"] == s, "image_id"], fc) for s in ("val", "test")}
         c = meta["coco"]
@@ -121,68 +146,83 @@ class EvalSuite:
     def paths(self, ids):
         return [image_path(self.root, i) for i in ids]
 
-    def split_ranks(self, model, split: str = "val") -> np.ndarray:
-        """Flickr30k val/test ranks; used for early stopping during training."""
-        ids, q, targets = self.flickr[split]
-        txt = encode_texts(model, q["caption"].tolist())
-        return target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
+    @property
+    def evals(self) -> tuple[str, ...]:
+        return EVALS if self.cifar is not None else tuple(e for e in EVALS if e != "cifar100")
 
-    def run_all(self, model, run: str, verbose: bool = True) -> tuple[pd.DataFrame, dict]:
-        """Returns (metric rows, per-query rank tables)."""
+    def missing(self, done) -> list[str]:
+        """Evaluations of this suite not yet in `done`."""
+        return [e for e in self.evals if e not in done]
+
+    def run_all(self, model, run: str, skip=(), verbose: bool = True) -> tuple[pd.DataFrame, dict]:
+        """Run every evaluation not in `skip`. Returns (metric rows, per-query rank tables)."""
+        todo = set(self.missing(skip))
         rows, ranks = [], {}
 
-        def add(eval_, setting, r):
-            rows.extend((run, eval_, setting, k, v) for k, v in metrics(r).items())
+        def add(eval_, setting, values: dict):
+            rows.extend((run, eval_, setting, k, v) for k, v in values.items())
             if verbose:
-                print(f"{eval_:<12} {setting:<16} R@10 {metrics(r)['R@10']:.1f}")
+                main = "acc@1" if "acc@1" in values else "R@10"
+                print(f"{eval_:<12} {setting:<16} {main} {values[main]:.1f}")
 
-        # clean Flickr30k test
-        ids, q, targets = self.flickr["test"]
-        txt = encode_texts(model, q["caption"].tolist())
-        r = target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
-        add("flickr_test", "clean", r)
-        ranks["flickr_test"] = q.assign(rank=r)
+        if todo & FLICKR_TEST_EVALS:
+            ids, q, targets = self.flickr["test"]
+            txt = encode_texts(model, q["caption"].tolist())
 
-        # robustness: same queries, every gallery image corrupted
-        for name in corruptions.SEEN + corruptions.UNSEEN:
-            for sev in (1, 2, 3):
-                img = encode_images(model, self.paths(ids), ids, corruption=(name, sev))
-                add("robustness", f"{name}/{sev}", target_ranks(txt, img, targets))
+        if "flickr_test" in todo:
+            r = target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
+            add("flickr_test", "clean", metrics(r))
+            ranks["flickr_test"] = q.assign(rank=r)
 
-        # scalability and bursts on ArchiveSim (encode the largest gallery once)
+        if "robustness" in todo:  # same queries, every gallery image corrupted
+            for name in corruptions.SEEN + corruptions.UNSEEN:
+                for sev in (1, 2, 3):
+                    img = encode_images(model, self.paths(ids), ids, corruption=(name, sev))
+                    add("robustness", f"{name}/{sev}", metrics(target_ranks(txt, img, targets)))
+
+        if todo & {"archivesim", "bursts"}:
+            self._archive(model, q, txt, todo, add, ranks)
+
+        if "coco_test" in todo:  # similar-domain transfer (also Flickr photos)
+            ids, q, targets = self.coco
+            r = target_ranks(encode_texts(model, q["caption"].tolist()),
+                             encode_images(model, self.paths(ids), ids), targets)
+            add("coco_test", "clean", metrics(r))
+            ranks["coco_test"] = q.assign(rank=r)
+
+        if "cifar100" in todo:  # out-of-domain forgetting probe
+            add("cifar100", "zeroshot", zero_shot_accuracy(model, self.cifar))
+
+        return pd.DataFrame(rows, columns=["run", "eval", "setting", "metric", "value"]), ranks
+
+    def _archive(self, model, q, txt, todo, add, ranks) -> None:
+        """Scalability and bursts on ArchiveSim, encoding the largest gallery once."""
         gal = select_gallery(self.archive, max(self.sizes), bursts=True).reset_index(drop=True)
         gal_ids = gal["image_id"].tolist()
         gal_emb = encode_images(model, self.paths(gal_ids), gal_ids)
 
         burst_parents = set(gal.loc[gal["role"] == "burst", "parent_id"])
         bq = q["image_id"].isin(burst_parents).to_numpy()
-        btxt, bq_ids = txt[torch.as_tensor(np.flatnonzero(bq), device=txt.device)], q.loc[bq, "image_id"].to_numpy()
+        btxt = txt[torch.as_tensor(np.flatnonzero(bq), device=txt.device)]
+        bq_ids = q.loc[bq, "image_id"].to_numpy()
 
         for size in self.sizes:
             in_size = (gal["min_gallery"] <= size).to_numpy()
-            plain = in_size & (gal["role"] != "burst").to_numpy()
-
-            cols = np.flatnonzero(plain)
+            cols = np.flatnonzero(in_size & (gal["role"] != "burst").to_numpy())
             pos = {gal_ids[c]: k for k, c in enumerate(cols)}
-            r = target_ranks(txt, gal_emb[cols], [pos[i] for i in q["image_id"]])
-            add("archivesim", str(size), r)
-            if size == max(self.sizes):
-                ranks["archivesim"] = q.assign(rank=r)
 
-            add("bursts", f"{size}/none", target_ranks(btxt, gal_emb[cols], [pos[i] for i in bq_ids]))
-            cols_b = np.flatnonzero(in_size)
-            pos_b = {gal_ids[c]: k for k, c in enumerate(cols_b)}
-            add("bursts", f"{size}/strict",
-                target_ranks(btxt, gal_emb[cols_b], [pos_b[i] for i in bq_ids]))
-            parents = gal["parent_id"].to_numpy()[cols_b]
-            add("bursts", f"{size}/tolerant",
-                multi_target_ranks(btxt, gal_emb[cols_b], bq_ids[:, None] == parents[None, :]))
+            if "archivesim" in todo:
+                r = target_ranks(txt, gal_emb[cols], [pos[i] for i in q["image_id"]])
+                add("archivesim", str(size), metrics(r))
+                if size == max(self.sizes):
+                    ranks["archivesim"] = q.assign(rank=r)
 
-        # forgetting: COCO 5k test, never trained on
-        ids, q, targets = self.coco
-        txt = encode_texts(model, q["caption"].tolist())
-        r = target_ranks(txt, encode_images(model, self.paths(ids), ids), targets)
-        add("coco_test", "clean", r)
-        ranks["coco_test"] = q.assign(rank=r)
-
-        return pd.DataFrame(rows, columns=["run", "eval", "setting", "metric", "value"]), ranks
+            if "bursts" in todo:
+                cols_b = np.flatnonzero(in_size)
+                pos_b = {gal_ids[c]: k for k, c in enumerate(cols_b)}
+                parents = gal["parent_id"].to_numpy()[cols_b]
+                add("bursts", f"{size}/none", metrics(target_ranks(btxt, gal_emb[cols], [pos[i] for i in bq_ids])))
+                add("bursts", f"{size}/strict",
+                    metrics(target_ranks(btxt, gal_emb[cols_b], [pos_b[i] for i in bq_ids])))
+                add("bursts", f"{size}/tolerant",
+                    metrics(multi_target_ranks(btxt, gal_emb[cols_b], bq_ids[:, None] == parents[None, :])))

@@ -312,10 +312,14 @@ def run_config(cfg: Config, suite: EvalSuite, meta: dict, image_root: Path, driv
     _check_gpu_free()
     for seed in seeds if seeds is not None else cfg.seeds:
         run_id = f"{cfg.run}-s{seed}"
-        done = results.load(runs_csv)
-        if not pilot and not done.empty and ((done["run"] == run_id) & (done["eval"] == "coco_test")).any():
+        done = results.evals_done(results.load(runs_csv), run_id)
+        missing = suite.missing(done)
+        if not pilot and not missing:
             print(f"{run_id}: already done, skipping")
             continue
+        if not pilot and done & set(suite.evals):
+            # only the best seed's weights are kept, so a partly evaluated seed is trained again
+            print(f"{run_id}: missing {', '.join(missing)}; training again")
 
         model, hist, summary = train_seed(cfg, seed, suite, meta, image_root, drive, pilot=pilot)
         if pilot:

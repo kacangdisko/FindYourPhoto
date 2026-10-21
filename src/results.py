@@ -14,6 +14,10 @@ def load(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, dtype={"setting": str}, keep_default_na=False, na_values={"value": [""]})
 
 
+def evals_done(df: pd.DataFrame, run: str) -> set[str]:
+    return set(df.loc[df["run"] == run, "eval"])
+
+
 def log(rows: pd.DataFrame, path: Path) -> pd.DataFrame:
     """Append rows, replacing earlier rows of the same run and eval."""
     old = load(path)
@@ -46,6 +50,7 @@ SUMMARY = {  # label: (eval, setting or None for any, metric)
     "MRR": ("flickr_test", "clean", "MRR"),
     "R@10 @30k": ("archivesim", "30000", "R@10"),
     "COCO R@10": ("coco_test", "clean", "R@10"),
+    "CIFAR-100 acc": ("cifar100", "zeroshot", "acc@1"),
     "best epoch": ("train", None, "best_epoch"),
     "train min": ("train", None, "train_minutes"),
     "trainable M": ("compute", None, "params_trainable"),
