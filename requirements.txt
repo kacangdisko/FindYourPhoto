@@ -1,0 +1,10 @@
+datasets
+huggingface_hub
+imagehash
+matplotlib
+numpy
+pandas
+pillow
+scikit-learn
+tqdm
+transformers
