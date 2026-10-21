@@ -2,4 +2,4 @@
 run: E5-siglip2-b16
 model: siglip2-b16
 grad_checkpointing: "on"  # bs 256 does not fit in 22 GB without it (pilot, L4)
-seeds: [0, 1]
+seeds: [0, 1, 2]

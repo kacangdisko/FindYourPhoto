@@ -1,4 +1,4 @@
 # E3: batch size 64 = in-batch negatives (baseline 256). Same epochs and lr; step count differs.
 run: E3-bs64
 batch_size: 64
-seeds: [0, 1]
+seeds: [0, 1, 2]

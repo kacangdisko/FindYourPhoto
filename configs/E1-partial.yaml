@@ -2,4 +2,4 @@
 run: E1-partial
 strategy: partial
 partial_blocks: 2
-seeds: [0, 1]
+seeds: [0, 1, 2]

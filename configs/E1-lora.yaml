@@ -4,4 +4,4 @@ run: E1-lora
 strategy: lora
 lora_rank: 16
 lr: 1.0e-4
-seeds: [0, 1]
+seeds: [0, 1, 2]

@@ -1,4 +1,4 @@
 # E4: archive-style augmentation (colour jitter without hue, blur, JPEG, fade, grayscale)
 run: E4-archive-aug
 augment: archive
-seeds: [0, 1]
+seeds: [0, 1, 2]

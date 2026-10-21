@@ -3,4 +3,4 @@
 run: E1-projection
 strategy: projection
 lr: 1.0e-4
-seeds: [0, 1]
+seeds: [0, 1, 2]

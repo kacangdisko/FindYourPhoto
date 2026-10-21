@@ -1,4 +1,4 @@
 # E5: CLIP ViT-B/16, same recipe as the baseline
 run: E5-clip-b16
 model: clip-b16
-seeds: [0, 1]
+seeds: [0, 1, 2]
