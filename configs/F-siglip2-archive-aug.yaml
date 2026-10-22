@@ -1,0 +1,9 @@
+# Final configuration (plan §6, §9): winners chosen on validation
+# - backbone SigLIP 2 B/16 (E5, best val R@sum 278.3)
+# - full fine-tune (E1), lr 1e-5 (E2), batch 256 (E3: 512 gained only +0.6 val R@sum, within noise, at +28% time)
+# - archive-style augmentation (E4: tied the baseline on val; adopted for the archive use case and lower forgetting)
+run: F-siglip2-archive-aug
+model: siglip2-b16
+augment: archive
+grad_checkpointing: "on"  # bs 256 does not fit in 22 GB without it (pilot, L4)
+seeds: [0, 1, 2]
