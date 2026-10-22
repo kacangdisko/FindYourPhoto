@@ -81,32 +81,80 @@ class DualEncoder(nn.Module):
         self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
 
+class LoRALinear(nn.Module):
+    """Frozen linear layer plus a trainable low-rank update (LoRA, Hu et al. 2021).
+
+    y = W x + (alpha / r) · B A x, with A: r × in and B: out × r. B starts at zero,
+    so training starts exactly from the pretrained model.
+    """
+
+    def __init__(self, base: nn.Linear, rank: int, alpha: float, dropout: float = 0.0):
+        super().__init__()
+        self.base = base
+        self.lora_A = nn.Parameter(torch.empty(rank, base.in_features))
+        self.lora_B = nn.Parameter(torch.zeros(base.out_features, rank))
+        nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
+        self.scale = alpha / rank
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.base(x) + (self.dropout(x) @ self.lora_A.T @ self.lora_B.T) * self.scale
+
+    def merged(self) -> nn.Linear:
+        """A plain linear layer with the update folded in, for deployment."""
+        out = nn.Linear(self.base.in_features, self.base.out_features, bias=self.base.bias is not None)
+        with torch.no_grad():
+            out.weight.copy_(self.base.weight + self.scale * self.lora_B @ self.lora_A)
+            if self.base.bias is not None:
+                out.bias.copy_(self.base.bias)
+        return out.to(self.base.weight.device, self.base.weight.dtype)
+
+
+def _replace_linears(model: nn.Module, targets: tuple[str, ...], make) -> int:
+    """Swap every child module whose name is in `targets` for make(child). Returns the count."""
+    swaps = [(parent, name, child) for parent in model.modules()
+             for name, child in parent.named_children() if name in targets]
+    for parent, name, child in swaps:
+        setattr(parent, name, make(child))
+    return len(swaps)
+
+
+def add_lora(model: nn.Module, rank: int, alpha: float, dropout: float,
+             targets: tuple[str, ...] = ("q_proj", "v_proj")) -> None:
+    n = _replace_linears(model, targets, lambda m: LoRALinear(m, rank, alpha, dropout))
+    if n == 0:
+        raise ValueError(f"No layers named {targets} found")
+
+
+def merge_lora(model: nn.Module) -> None:
+    """Fold every LoRA update into its base layer (no extra cost at inference)."""
+    for parent in list(model.modules()):
+        for name, child in list(parent.named_children()):
+            if isinstance(child, LoRALinear):
+                setattr(parent, name, child.merged())
+
+
 def apply_strategy(enc: DualEncoder, strategy: str, blocks: int = 2, lora_rank: int = 16) -> None:
     """Set which parameters train (plan §6, E1). 'full' leaves everything trainable."""
     if strategy == "full":
         return
+    for p in enc.model.parameters():
+        p.requires_grad = False
+
     keep = ["visual_projection", "text_projection", "logit_scale", "logit_bias"]
     if enc.is_siglip:
         keep += ["vision_model.head", "text_model.head"]  # SigLIP's projection equivalents
 
     if strategy == "lora":
-        from peft import LoraConfig, get_peft_model
-
-        cfg = LoraConfig(r=lora_rank, lora_alpha=2 * lora_rank, lora_dropout=0.05,
-                         target_modules=["q_proj", "v_proj"])
-        enc.model = get_peft_model(enc.model, cfg)  # freezes the base, adapters trainable
+        add_lora(enc.model, lora_rank, alpha=2 * lora_rank, dropout=0.05)  # new A, B are trainable
         keep = ["logit_scale", "logit_bias"]
-    else:
-        for p in enc.model.parameters():
-            p.requires_grad = False
-        if strategy == "partial":
-            m = enc.model
-            for tower in ("vision_model", "text_model"):
-                n = len(getattr(m, tower).encoder.layers)
-                keep += [f"{tower}.encoder.layers.{i}." for i in range(n - blocks, n)]
-            keep += ["vision_model.post_layernorm", "text_model.final_layer_norm"]
-        elif strategy != "projection":
-            raise ValueError(f"Unknown strategy: {strategy}")
+    elif strategy == "partial":
+        for tower in ("vision_model", "text_model"):
+            n = len(getattr(enc.model, tower).encoder.layers)
+            keep += [f"{tower}.encoder.layers.{i}." for i in range(n - blocks, n)]
+        keep += ["vision_model.post_layernorm", "text_model.final_layer_norm"]
+    elif strategy != "projection":
+        raise ValueError(f"Unknown strategy: {strategy}")
 
     for name, p in enc.model.named_parameters():
         if any(k in name for k in keep):
