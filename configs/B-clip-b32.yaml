@@ -5,6 +5,5 @@ strategy: full
 lr: 1.0e-5
 batch_size: 256
 epochs: 10
-patience: 3
 augment: crop
 seeds: [0, 1, 2]

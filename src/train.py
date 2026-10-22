@@ -39,7 +39,7 @@ class Config:
     lr: float = 1e-5
     batch_size: int = 256
     epochs: int = 10
-    patience: int = 3
+    patience: int | None = None        # None: full schedule, best epoch still chosen on val
     warmup: float = 0.05
     weight_decay: float = 0.1
     augment: str = "crop"              # crop | archive
@@ -281,7 +281,7 @@ def train_seed(cfg: Config, seed: int, suite: EvalSuite, meta: dict, image_root:
             bad += 1
         pd.DataFrame(history).to_csv(hist_dir / f"{run_id}.csv", index=False)
 
-        if bad >= cfg.patience:
+        if cfg.patience is not None and bad >= cfg.patience:
             print(f"Early stop: no val improvement for {cfg.patience} epochs")
             break
         if epoch + 1 < cfg.epochs and time.time() - last_resume_save > RESUME_EVERY_MIN * 60:

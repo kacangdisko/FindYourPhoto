@@ -3,5 +3,4 @@ run: R1-scratch
 model: scratch
 lr: 5.0e-4
 epochs: 30
-patience: 30   # no early stopping; best epoch still chosen on val
 seeds: [0, 1, 2]

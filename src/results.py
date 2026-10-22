@@ -18,6 +18,14 @@ def evals_done(df: pd.DataFrame, run: str) -> set[str]:
     return set(df.loc[df["run"] == run, "eval"])
 
 
+def forget(path: Path, runs: list[str]) -> int:
+    """Remove every row of the given runs so they are trained and evaluated again."""
+    df = load(path)
+    keep = ~df["run"].isin(runs)
+    df[keep].to_csv(path, index=False)
+    return int((~keep).sum())
+
+
 def log(rows: pd.DataFrame, path: Path) -> pd.DataFrame:
     """Append rows, replacing earlier rows of the same run and eval."""
     old = load(path)
