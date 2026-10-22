@@ -112,6 +112,11 @@ def image_throughput(model, batch_size: int = 256, iters: int = 10) -> float:
     return batch_size * iters / (time.perf_counter() - start)
 
 
+def device_name(device: torch.device) -> str:
+    """GPU model (e.g. 'NVIDIA L4'), so speed and memory figures say what hardware they came from."""
+    return torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu"
+
+
 def compute_rows(model, run: str) -> pd.DataFrame:
     """Size and GPU speed figures for the comparison table (plan §7.3)."""
     total = sum(p.numel() for p in model.parameters())
@@ -119,7 +124,7 @@ def compute_rows(model, run: str) -> pd.DataFrame:
     values = {"params_total": total, "params_trainable": trainable,
               "embed_dim": encode_texts(model, ["a photo"]).shape[-1],
               "images_per_s": image_throughput(model)}
-    return pd.DataFrame([(run, "compute", str(model.device.type), k, float(v)) for k, v in values.items()],
+    return pd.DataFrame([(run, "compute", device_name(model.device), k, float(v)) for k, v in values.items()],
                         columns=["run", "eval", "setting", "metric", "value"])
 
 

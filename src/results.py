@@ -82,4 +82,6 @@ def summary(df: pd.DataFrame, configs: list[str]) -> pd.DataFrame:
                                  for c, m, s, n in zip(g.mean().index, g.mean(), g.std().fillna(0), g.count())})
     table = pd.DataFrame(cols)
     table.insert(0, "seeds", df[df["eval"] == "flickr_test"].groupby("config")["run"].nunique())
+    gpus = df[df["eval"] == "train"].groupby("config")["setting"].agg(lambda s: ", ".join(sorted(set(s) - {""})))
+    table.insert(1, "gpu", gpus.reindex(table.index).fillna(""))
     return table.reindex([c for c in configs if c in table.index])

@@ -19,7 +19,8 @@ from torchvision import transforms as T
 
 from . import config, corruptions, results
 from .data import image_path
-from .evaluate import EvalSuite, compute_rows, encode_images, encode_texts, metrics, target_ranks
+from .evaluate import (EvalSuite, compute_rows, device_name, encode_images, encode_texts, metrics,
+                       target_ranks)
 from .losses import contrastive_loss, in_batch_accuracy
 from .models import build
 
@@ -197,7 +198,8 @@ def train_seed(cfg: Config, seed: int, suite: EvalSuite, meta: dict, image_root:
 
     ckpt_dir = drive.checkpoints / cfg.run
     hist_dir = _mkdir(drive.results / "history")
-    (hist_dir / f"{run_id}.json").write_text(json.dumps(asdict(cfg) | {"seed": seed}, indent=2))
+    gpu = device_name(device)
+    (hist_dir / f"{run_id}.json").write_text(json.dumps(asdict(cfg) | {"seed": seed, "gpu": gpu}, indent=2))
     resume_path = drive.checkpoints / "resume" / f"{run_id}.pt"
     history, start, best, best_state, bad = [], 0, -1.0, None, 0
     if resume_path.exists() and not pilot:
@@ -299,6 +301,7 @@ def train_seed(cfg: Config, seed: int, suite: EvalSuite, meta: dict, image_root:
         "sec_per_epoch": hist["epoch_sec"].mean(), "wall_minutes_this_session": (time.time() - t_run) / 60,
         "peak_mem_gb": torch.cuda.max_memory_allocated() / 1e9 if use_amp else 0.0,
         "grad_checkpointing": float(grad_ckpt),
+        "gpu": gpu,
     }
     _keep_best_checkpoint(cfg, seed, best, best_state, ckpt_dir)
     resume_path.unlink(missing_ok=True)
@@ -310,6 +313,7 @@ def run_config(cfg: Config, suite: EvalSuite, meta: dict, image_root: Path, driv
     """Train and fully evaluate every seed of a config; finished seeds are skipped."""
     runs_csv = drive.results / "runs.csv"
     _check_gpu_free()
+    print(f"{cfg.run} on {device_name(torch.device('cuda' if torch.cuda.is_available() else 'cpu'))}")
     for seed in seeds if seeds is not None else cfg.seeds:
         run_id = f"{cfg.run}-s{seed}"
         done = results.evals_done(results.load(runs_csv), run_id)
@@ -330,7 +334,8 @@ def run_config(cfg: Config, suite: EvalSuite, meta: dict, image_root: Path, driv
             return
 
         rows, ranks = suite.run_all(model, run_id, verbose=False)
-        train_rows = pd.DataFrame([(run_id, "train", "", k, float(v)) for k, v in summary.items()],
+        gpu = summary.pop("gpu")  # stored as the setting of the train rows
+        train_rows = pd.DataFrame([(run_id, "train", gpu, k, float(v)) for k, v in summary.items()],
                                   columns=rows.columns)
         results.log(pd.concat([rows, train_rows, compute_rows(model, run_id)]), runs_csv)
         results.save_ranks(ranks, run_id, drive.results)
