@@ -33,10 +33,11 @@ def _drop_overlap(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
 def load(path: Path) -> pd.DataFrame:
     """All results: per-run files, plus rows of the original runs.csv they don't replace."""
     per_run = [_read(f) for f in _run_files(path)]
-    df = pd.concat(per_run, ignore_index=True) if per_run else pd.DataFrame(columns=COLUMNS)
-    if path.exists():
-        df = pd.concat([_drop_overlap(_read(path), df), df], ignore_index=True)
-    return df
+    legacy = [_read(path)] if path.exists() else []
+    if legacy and per_run:
+        legacy = [_drop_overlap(legacy[0], pd.concat(per_run, ignore_index=True))]
+    frames = [f for f in legacy + per_run if not f.empty]  # empty frames make pandas warn
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
 
 
 def evals_done(df: pd.DataFrame, run: str) -> set[str]:
