@@ -1,0 +1,9 @@
+# Offline app (CPU). Install torch first from https://pytorch.org (CPU build), then: pip install -r app/requirements.txt
+torch
+torchvision
+transformers
+gradio
+numpy
+pillow
+psutil          # memory figure in the benchmark (optional)
+# pillow-heif   # uncomment to index iPhone HEIC photos
