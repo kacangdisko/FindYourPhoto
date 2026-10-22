@@ -1,4 +1,9 @@
-"""Single results table (plan §16.1): one row per run × eval × setting × metric."""
+"""Results table (plan §16.1): one row per run × eval × setting × metric.
+
+Each run is stored in its own file, results/runs/<run>.csv, so notebooks running at the same
+time on different machines never write to the same file. `load` merges those files with the
+original single results/runs.csv, which is only read (and rewritten only by `forget`).
+"""
 
 from pathlib import Path
 
@@ -8,10 +13,30 @@ COLUMNS = ["run", "eval", "setting", "metric", "value"]
 KEY = ["run", "eval"]
 
 
-def load(path: Path) -> pd.DataFrame:
-    if not path.exists():
-        return pd.DataFrame(columns=COLUMNS)
+def _read(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, dtype={"setting": str}, keep_default_na=False, na_values={"value": [""]})
+
+
+def _run_files(path: Path) -> list[Path]:
+    return sorted((path.parent / "runs").glob("*.csv"))
+
+
+def _run_file(path: Path, run: str) -> Path:
+    return path.parent / "runs" / f"{run}.csv"
+
+
+def _drop_overlap(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """Rows of `old` whose (run, eval) does not appear in `new`."""
+    return old[~old.set_index(KEY).index.isin(new.set_index(KEY).index)]
+
+
+def load(path: Path) -> pd.DataFrame:
+    """All results: per-run files, plus rows of the original runs.csv they don't replace."""
+    per_run = [_read(f) for f in _run_files(path)]
+    df = pd.concat(per_run, ignore_index=True) if per_run else pd.DataFrame(columns=COLUMNS)
+    if path.exists():
+        df = pd.concat([_drop_overlap(_read(path), df), df], ignore_index=True)
+    return df
 
 
 def evals_done(df: pd.DataFrame, run: str) -> set[str]:
@@ -20,21 +45,37 @@ def evals_done(df: pd.DataFrame, run: str) -> set[str]:
 
 def forget(path: Path, runs: list[str]) -> int:
     """Remove every row of the given runs so they are trained and evaluated again."""
+    removed = 0
+    for run in runs:
+        f = _run_file(path, run)
+        if f.exists():
+            removed += len(_read(f))
+            f.unlink()
+    if path.exists():
+        df = _read(path)
+        gone = df["run"].isin(runs)
+        if gone.any():
+            df[~gone].to_csv(path, index=False)
+            removed += int(gone.sum())
+    return removed
+
+
+def log(rows: pd.DataFrame, path: Path) -> None:
+    """Save rows to their runs' own files, replacing earlier rows of the same run and eval."""
+    for run, new in rows.groupby("run", sort=False):
+        f = _run_file(path, run)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        merged = pd.concat([_drop_overlap(_read(f), new), new], ignore_index=True) if f.exists() else new
+        tmp = f.with_suffix(".tmp")
+        merged[COLUMNS].to_csv(tmp, index=False)
+        tmp.replace(f)
+
+
+def export(path: Path, out: Path) -> pd.DataFrame:
+    """Write every result into one CSV, for sharing and for the report."""
     df = load(path)
-    keep = ~df["run"].isin(runs)
-    df[keep].to_csv(path, index=False)
-    return int((~keep).sum())
-
-
-def log(rows: pd.DataFrame, path: Path) -> pd.DataFrame:
-    """Append rows, replacing earlier rows of the same run and eval."""
-    old = load(path)
-    if not old.empty:
-        stale = old.set_index(KEY).index.isin(rows.set_index(KEY).index)
-        rows = pd.concat([old[~stale], rows], ignore_index=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows.to_csv(path, index=False)
-    return rows
+    df.to_csv(out, index=False)
+    return df
 
 
 def save_ranks(ranks: dict[str, pd.DataFrame], run: str, results_dir: Path) -> None:
