@@ -12,3 +12,9 @@ raw/
 *.pt
 *.safetensors
 checkpoints/
+
+# app files downloaded or produced on the laptop
+models/
+study_gallery/
+.findyourphoto/
+benchmark.json
