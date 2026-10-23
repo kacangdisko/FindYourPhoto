@@ -4,16 +4,21 @@ Run from the repository root:
     python -m app.main --models path/to/models
 """
 
-import argparse
-import platform
-import subprocess
-from pathlib import Path
+import os
 
-import gradio as gr
+os.environ.setdefault("HF_HUB_OFFLINE", "1")              # everything is loaded from local folders
+os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")  # no network calls from the UI
 
-from .engine import Engine, available_models
-from .index import PhotoIndex
-from .photos import thumbnail
+import argparse  # noqa: E402
+import platform  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import gradio as gr  # noqa: E402
+
+from .engine import Engine, available_models  # noqa: E402
+from .index import PhotoIndex  # noqa: E402
+from .photos import thumbnail  # noqa: E402
 
 
 def reveal(path: Path) -> None:
@@ -28,7 +33,8 @@ def reveal(path: Path) -> None:
 
 
 class SearchApp:
-    def __init__(self, models_dir: Path):
+    def __init__(self, models_dir: Path, device: str = "auto"):
+        self.device = device
         self.models = available_models(models_dir)
         if not self.models:
             raise SystemExit(f"No exported models found in {models_dir}")
@@ -40,7 +46,7 @@ class SearchApp:
 
     def _engine(self, label: str) -> Engine:
         if label not in self.engines:
-            self.engines[label] = Engine(self.models[label])
+            self.engines[label] = Engine(self.models[label], self.device)
         return self.engines[label]
 
     def open_folder(self, folder: str, label: str, progress=gr.Progress()) -> str:
@@ -53,7 +59,7 @@ class SearchApp:
             self.index.close()
         self.index = PhotoIndex(path, self.engine.model_id)
         stats = self.index.update(self.engine, progress=lambda f, msg: progress(f, desc=msg))
-        msg = (f"**{stats['total']:,} photos ready** in `{path}`. "
+        msg = (f"**{stats['total']:,} photos ready** in `{path}` ({self.engine.device.type}). "
                f"New or changed: {stats['indexed']:,} ({stats['seconds'] / 60:.1f} min)")
         if stats["removed"]:
             msg += f", removed: {stats['removed']:,}"
@@ -120,9 +126,10 @@ class SearchApp:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--models", type=Path, default=Path("models"), help="folder with exported models")
+    parser.add_argument("--device", default="auto", help="auto (GPU if available), cpu, mps or cuda")
     parser.add_argument("--port", type=int, default=7860)
     args = parser.parse_args()
-    SearchApp(args.models).ui().launch(server_port=args.port, inbrowser=True)
+    SearchApp(args.models, args.device).ui().launch(server_port=args.port, inbrowser=True)
 
 
 if __name__ == "__main__":

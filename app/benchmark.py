@@ -1,21 +1,25 @@
-"""CPU speed of each exported model on this computer (plan §11.3).
+"""Speed of each exported model on this computer (plan §11.3).
 
-Measures indexing speed including photo decoding, model-only image speed, query latency and memory.
+Measures indexing speed including photo decoding, model-only image speed, query latency and memory,
+on the CPU (what every laptop has) and on the GPU if there is one (Apple MPS or NVIDIA CUDA).
 Run from the repository root:
     python -m app.benchmark --models path/to/models --photos path/to/some/photos
 """
 
-import argparse
-import json
 import os
-import platform
-import time
-from pathlib import Path
 
-import torch
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-from .engine import Engine, available_models
-from .photos import find_photos, load_photo
+import argparse  # noqa: E402
+import json  # noqa: E402
+import platform  # noqa: E402
+import time  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import torch  # noqa: E402
+
+from .engine import Engine, available_models, pick_device  # noqa: E402
+from .photos import find_photos, load_photo  # noqa: E402
 
 QUERIES = ["a dog running on the beach", "two children sitting on a red bench",
            "a man in a blue shirt riding a bicycle", "people dancing at a wedding",
@@ -30,8 +34,16 @@ def _rss_gb() -> float | None:
     return psutil.Process().memory_info().rss / 1e9
 
 
+def _sync(device: torch.device) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+    elif device.type == "mps":
+        torch.mps.synchronize()
+
+
 def benchmark(engine: Engine, photos: list[Path], batch_size: int = 32) -> dict:
-    engine.encode_photos([load_photo(photos[0])])  # warm-up
+    engine.encode_photos([load_photo(p) for p in photos[:batch_size]])  # warm-up
+    _sync(engine.device)
     start = time.perf_counter()
     images = []
     for i in range(0, len(photos), batch_size):
@@ -72,10 +84,17 @@ def main() -> None:
                            "cpu_count": os.cpu_count(), "torch_threads": torch.get_num_threads(),
                            "torch": torch.__version__},
               "photos_timed": len(photos), "models": {}}
+    devices = ["cpu"] + ([pick_device().type] if pick_device().type != "cpu" else [])
     for label, path in available_models(args.models).items():
-        print(f"Benchmarking {label} ...")
-        report["models"][label] = benchmark(Engine(path, device="cpu"), photos)
-        print(json.dumps(report["models"][label], indent=2))
+        for device in devices:
+            engine = Engine(path, device=device)
+            if engine.device.type != device:  # fell back to the CPU, already measured
+                continue
+            key = f"{label} [{device}]"
+            print(f"Benchmarking {key} ...")
+            report["models"][key] = benchmark(engine, photos)
+            print(json.dumps(report["models"][key], indent=2))
+            del engine
     args.out.write_text(json.dumps(report, indent=2))
     print(f"Saved {args.out}")
 

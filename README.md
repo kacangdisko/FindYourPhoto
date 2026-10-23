@@ -43,23 +43,42 @@ Both datasets are for research and non-commercial use.
 
 ## Run the app on your laptop
 
-Everything runs offline on the CPU; no GPU or internet is needed after installation.
+Everything runs offline once installed: no internet, no Colab. On an Apple Silicon Mac the app uses the built-in GPU (MPS) when it can and falls back to the CPU otherwise.
 
-1. Install Python 3.10–3.13, then, in a terminal inside this repository:
+### macOS (Apple Silicon)
+
+1. **Python:** install Python 3.12 from [python.org](https://www.python.org/downloads/macos/) (or `brew install python@3.12`).
+2. **Code:** on GitHub, open this repository → **Code → Download ZIP**, and unzip it (or `git clone` it if you have git set up with access to the repository).
+3. **Install**, in Terminal, inside the repository folder:
    ```
-   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install torch torchvision
    pip install -r app/requirements.txt
+   pip install pillow-heif
    ```
-2. Download `models.zip` (and, for the user study, `study_gallery.zip`) from `MyDrive/FindYourPhoto/deploy/` and unzip them into the repository folder, so that `models/accurate` and `models/fast` exist.
-3. Start the app:
+   (`pillow-heif` lets the app read iPhone HEIC photos.)
+4. **Models and study gallery:** download `models.zip` and `study_gallery.zip` from `MyDrive/FindYourPhoto/deploy/` and unzip both inside the repository folder, so that `models/accurate`, `models/fast` and `study_gallery/` sit next to `app/`.
+5. **Start:**
    ```
+   source .venv/bin/activate   # once per new Terminal window
    python -m app.main --models models
    ```
-   A browser tab opens. Paste a folder path, choose a model, press **Open and index**, then type a description.
+   A browser tab opens. To get a folder's path in Finder, select the folder and press **Option-Command-C**, then paste it into the app.
 
-The first time a folder is opened, every photo is embedded (about 36 minutes per 10,000 photos with the accurate model on a modest laptop, roughly 2.5× less with the fast one). The index is saved in a hidden `.findyourphoto` folder inside the photo folder, so later visits only process new or changed photos. The study gallery comes pre-indexed.
+### Windows or Linux
 
-To measure this laptop's speed for the report (plan §11.3):
+Same steps, but install the CPU build of PyTorch with
+`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`
+and activate the environment with `.venv\Scripts\activate` (Windows) or `source .venv/bin/activate` (Linux).
+
+### Using it
+
+Paste a folder path, pick a model (**Accurate** = fine-tuned SigLIP 2, **Fast** = fine-tuned CLIP B/32), press **Open and index**, then describe a photo. The first visit embeds every photo; the index is saved in a hidden `.findyourphoto` folder inside the photo folder, so later visits only process new or changed photos, and copying the folder elsewhere keeps the index. The study gallery comes pre-indexed. Add `--device cpu` to force the CPU.
+
+### Speed measurement for the report (plan §11.3)
+
 ```
 python -m app.benchmark --models models --photos study_gallery --n 200
 ```
+It times both models on the CPU and, on a Mac, on the Apple GPU, and saves `benchmark.json`.

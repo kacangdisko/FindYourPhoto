@@ -21,16 +21,36 @@ def available_models(models_dir: Path) -> dict[str, Path]:
     return found
 
 
+def pick_device(requested: str = "auto") -> torch.device:
+    """NVIDIA GPU, then Apple GPU (MPS), then CPU, unless a device is requested."""
+    if requested != "auto":
+        return torch.device(requested)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
 class Engine:
-    def __init__(self, model_dir: Path, device: str | None = None):
+    def __init__(self, model_dir: Path, device: str = "auto"):
         self.dir = Path(model_dir)
         self.info = json.loads((self.dir / INFO_FILE).read_text())
         self.model_id = self.info["model_id"]
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.encoder = DualEncoder.from_pretrained(str(self.dir))
-        self.encoder.model.float()  # stored in fp16 to halve the download; fp32 is faster on CPUs
-        self.encoder.to(self.device).eval()
+        self.encoder.model.float()  # stored in fp16 to halve the download; fp32 elsewhere
+        self.encoder.eval()
         self.transform = eval_transform(self.encoder.mean, self.encoder.std, self.encoder.image_size)
+        self.device = pick_device(device)
+        try:
+            self.encoder.to(self.device)
+            self.encode_text("a photo")  # fail early if this device lacks an operation
+        except Exception as e:
+            if self.device.type == "cpu":
+                raise
+            print(f"{self.device.type} unavailable for this model ({type(e).__name__}); using the CPU")
+            self.device = torch.device("cpu")
+            self.encoder.to(self.device)
 
     def _autocast(self):
         return torch.autocast(self.device.type, dtype=torch.float16, enabled=self.device.type == "cuda")
