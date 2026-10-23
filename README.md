@@ -30,6 +30,7 @@ Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/
 | `03_scratch` | L4 GPU | From-scratch reference R1 (ResNet-18 + small Transformer) |
 | `04_finetune` | L4 GPU | Baseline and experiments E1–E6 from `configs/`, with a pilot mode for timing |
 | `05_export_and_index` | L4 GPU | Export the final and fast models for the app, pre-index the user-study gallery, pack both for download |
+| `06_error_analysis` | any (GPU faster) | Query slices, colour-word check, paired bootstrap, failure audit pages for manual tagging |
 
 Run them in order. Each notebook reads only what earlier notebooks saved to Drive.
 
