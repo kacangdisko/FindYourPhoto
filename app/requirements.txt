@@ -1,4 +1,4 @@
-# Offline app (CPU). Install torch first from https://pytorch.org (CPU build), then: pip install -r app/requirements.txt
+# Offline app. Install torch first (see the README for your system), then: pip install -r app/requirements.txt
 torch
 torchvision
 transformers

@@ -75,7 +75,7 @@ and activate the environment with `.venv\Scripts\activate` (Windows) or `source 
 
 ### Using it
 
-Paste a folder path, pick a model (**Accurate** = fine-tuned SigLIP 2, **Fast** = fine-tuned CLIP B/32), press **Open and index**, then describe a photo. The first visit embeds every photo; the index is saved in a hidden `.findyourphoto` folder inside the photo folder, so later visits only process new or changed photos, and copying the folder elsewhere keeps the index. The study gallery comes pre-indexed. Add `--device cpu` to force the CPU.
+Paste a folder path, pick a model (**Accurate** = fine-tuned SigLIP 2, **Fast** = fine-tuned CLIP B/32), press **Open folder**, then describe a photo. A status panel shows each step (loading the model, looking for photos, checking for changes, indexing) with a progress bar, speed and time left, and **Pause indexing** stops safely so the next **Open folder** continues where it left off. The first visit embeds every photo; the index is saved in a hidden `.findyourphoto` folder inside the photo folder, so later visits only process new or changed photos, and copying the folder elsewhere keeps the index. The study gallery comes pre-indexed. Add `--device cpu` to force the CPU.
 
 ### Speed measurement for the report (plan §11.3)
 

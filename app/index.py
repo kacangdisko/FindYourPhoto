@@ -60,11 +60,18 @@ class PhotoIndex:
         self.db.commit()
         self._cache = None
 
-    def changes(self) -> tuple[list[Path], list[str], list[tuple[int, str]]]:
-        """(photos to embed, relative paths gone from disk, (new mtime, path) of unchanged moved photos)."""
+    def _changes(self):
+        """Compare the folder with the index. Yields progress events, returns
+        (photos to embed, relative paths gone from disk, (new mtime, path) of photos whose timestamp alone changed)."""
+        yield {"stage": "scan"}
+        paths = find_photos(self.folder)
         known = {p: (s, m, f) for p, s, m, f in self.db.execute("SELECT path, size, mtime_ns, fingerprint FROM photos")}
         todo, touched, on_disk = [], [], set()
-        for path in find_photos(self.folder):
+        last = 0.0
+        for i, path in enumerate(paths):
+            if time.time() - last > 0.25:
+                last = time.time()
+                yield {"stage": "check", "done": i, "total": len(paths)}
             rel = path.relative_to(self.folder).as_posix()
             on_disk.add(rel)
             st = path.stat()
@@ -75,11 +82,18 @@ class PhotoIndex:
                 touched.append((st.st_mtime_ns, rel))  # same content, only the timestamp changed
             else:
                 todo.append(path)
+        yield {"stage": "check", "done": len(paths), "total": len(paths)}
         return todo, [rel for rel in known if rel not in on_disk], touched
 
-    def update(self, engine, batch_size: int = 32, progress=None) -> dict:
-        """Embed new and changed photos, drop deleted ones. `progress(fraction, message)` is optional."""
-        todo, removed, touched = self.changes()
+    def update_steps(self, engine, batch_size: int = 32, stop=lambda: False):
+        """Index new and changed photos and drop deleted ones, yielding progress events as dicts.
+
+        Stages: 'scan', 'check' (done/total), 'embed' (done/total/rate/eta plus the batch's images),
+        then a final 'done' with the stats. `stop()` is checked between batches; everything embedded
+        so far is already saved, so the next update continues where this one stopped.
+        """
+        start = time.time()
+        todo, removed, touched = yield from self._changes()
         with self.lock:
             self.db.executemany("DELETE FROM photos WHERE path = ?", [(r,) for r in removed])
             self.db.executemany("UPDATE photos SET mtime_ns = ? WHERE path = ?", touched)
@@ -87,10 +101,16 @@ class PhotoIndex:
 
         batches = [todo[i:i + batch_size] for i in range(0, len(todo), batch_size)]
         indexed = failed = 0
-        start = time.time()
+        stopped = False
+        embed_start = time.time()
         with ThreadPoolExecutor(max_workers=4) as pool:
             pending = [pool.submit(_load, p) for p in batches[0]] if batches else []
             for k, batch in enumerate(batches):
+                if stop():
+                    stopped = True
+                    for f in pending:
+                        f.cancel()
+                    break
                 loaded = [f.result() for f in pending]
                 if k + 1 < len(batches):  # decode the next batch while this one is encoded
                     pending = [pool.submit(_load, p) for p in batches[k + 1]]
@@ -109,20 +129,32 @@ class PhotoIndex:
                 indexed += len(ok)
                 failed += len(batch) - len(ok)
 
-                if progress:
-                    done = (k + 1) / len(batches)
-                    eta = (time.time() - start) / done * (1 - done)
-                    progress(done, f"Indexed {indexed + failed} of {len(todo)} new photos, about {eta / 60:.0f} min left")
+                done = indexed + failed
+                rate = done / max(time.time() - embed_start, 1e-6)
+                yield {"stage": "embed", "done": done, "total": len(todo), "rate": rate,
+                       "eta": (len(todo) - done) / rate, "images": [loaded[i][0] for i in ok]}
 
         self._cache = None
-        return {"indexed": indexed, "failed": failed, "removed": len(removed),
-                "total": len(self), "seconds": time.time() - start}
+        yield {"stage": "done", "indexed": indexed, "failed": failed, "removed": len(removed),
+               "remaining": len(todo) - indexed - failed, "stopped": stopped,
+               "total": len(self), "seconds": time.time() - start}
+
+    def update(self, engine, batch_size: int = 32, progress=None) -> dict:
+        """Run `update_steps` to the end and return its stats. `progress(fraction, message)` is optional."""
+        for event in self.update_steps(engine, batch_size):
+            if progress and event["stage"] == "embed":
+                progress(event["done"] / event["total"],
+                         f"Indexed {event['done']} of {event['total']} new photos, about {event['eta'] / 60:.0f} min left")
+        return event
 
     def __len__(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM photos WHERE embedding IS NOT NULL").fetchone()[0]
 
     def failures(self) -> list[tuple[str, str]]:
-        return self.db.execute("SELECT path, error FROM photos WHERE error IS NOT NULL").fetchall()
+        return self.db.execute("SELECT path, error FROM photos WHERE error IS NOT NULL ORDER BY path").fetchall()
+
+    def size_mb(self) -> float:
+        return self.file.stat().st_size / 1e6
 
     def embeddings(self) -> tuple[list[str], np.ndarray]:
         """(relative paths, float32 matrix with one normalised row per photo); cached until the next update."""
