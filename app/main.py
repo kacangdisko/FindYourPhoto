@@ -27,16 +27,12 @@ DEVICE_NAMES = {"mps": "Apple GPU", "cuda": "NVIDIA GPU", "cpu": "CPU"}
 UI_EVERY = 0.4       # seconds between progress updates in the browser
 PREVIEW_EVERY = 2.0  # seconds between refreshes of the "just indexed" strip
 
-THEME_PATH = Path(__file__).with_name("midnight.json")
-THEME = gr.Theme.load(str(THEME_PATH)) if THEME_PATH.exists() else gr.themes.Default()
+# THEME_PATH = Path(__file__).with_name("midnight.json")
+# THEME = gr.Theme.load(str(THEME_PATH)) if THEME_PATH.exists() else gr.themes.Default()
 
 CSS = """
-.fyp-card {border: 1px solid var(--border-color-primary); border-left-width: 5px; border-radius: var(--radius-lg);
+.fyp-card {border: 1px solid var(--border-color-primary); border-radius: var(--radius-lg);
            padding: 12px 16px; background: var(--block-background-fill);}
-.fyp-info {border-left-color: var(--color-accent);}
-.fyp-ready {border-left-color: #22a55a;}
-.fyp-warn {border-left-color: #e0a000;}
-.fyp-error {border-left-color: #d64545;}
 .fyp-title {font-weight: 600; font-size: var(--text-lg);}
 .fyp-detail {color: var(--body-text-color); opacity: .8; margin-top: 4px;}
 .fyp-detail code {font-size: .9em; word-break: break-all;}
@@ -44,6 +40,22 @@ CSS = """
 .fyp-bar > div {height: 100%; background: var(--color-accent); transition: width .3s;}
 .fyp-busy > div {width: 30%; animation: fyp-slide 1.2s ease-in-out infinite;}
 @keyframes fyp-slide {from {margin-left: -30%;} to {margin-left: 100%;}}
+:root, .dark {
+    --radius-sm: 8px !important;
+    --radius-md: 12px !important;
+    --radius-lg: 16px !important;
+    --radius-xl: 20px !important;
+    --block-radius: 16px !important;
+    --input-radius: 12px !important;
+    --button-large-radius: 12px !important;
+    --button-small-radius: 10px !important;
+}
+
+/* Also round the photo thumbnails inside the Results Gallery */
+.gallery-item, .thumbnail-item, .thumbnail-item img {
+    border-radius: 12px !important;
+    overflow: hidden !important;
+}
 """
 
 
@@ -221,10 +233,12 @@ class SearchApp:
         blocks = {"title": "FindYourPhoto"}
         if _accepts(gr.Blocks.__init__, "css"):  # Gradio 5; Gradio 6 takes css in launch()
             blocks["css"] = CSS
-            blocks["theme"] = THEME
+            blocks["theme"] = gr.themes.Monochrome(primary_hue="stone")
         with gr.Blocks(**blocks) as demo:
-            gr.Markdown("# FindYourPhoto\nDescribe a photo in one sentence to find it. "
-                        "Everything runs on this computer; no photo leaves it.")
+            gr.Markdown(
+                '<h1 style="margin-bottom: 2px;">FindYourPhoto</h1>'
+                '<p style="margin-top: 0; opacity: 0.8;">Describe a photo in one sentence to find it. Everything runs locally!</p>'
+            )
             with gr.Row(equal_height=True):
                 folder = gr.Textbox(label="Photo folder", placeholder="Paste a folder path, e.g. /Users/you/Pictures",
                                     scale=4)
@@ -308,7 +322,7 @@ class SearchApp:
 def launch(demo: gr.Blocks, **kwargs) -> None:
     if _accepts(gr.Blocks.launch, "css"):
         kwargs["css"] = CSS
-        kwargs["theme"] = THEME
+        kwargs["theme"] = gr.themes.Monochrome(primary_hue="stone")
     demo.launch(**kwargs)
 
 
