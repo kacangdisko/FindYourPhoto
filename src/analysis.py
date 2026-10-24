@@ -124,22 +124,25 @@ def categories(tagged: pd.DataFrame) -> pd.Series:
     return cats[cats != ""].map(lookup)
 
 
-def audit_summary(tagged: pd.DataFrame, failure_rate: float) -> tuple[pd.DataFrame, dict]:
+def audit_summary(tagged: pd.DataFrame, failure_rate: float, n_failures: int) -> tuple[pd.DataFrame, dict]:
     """Category frequencies and R@10 with benchmark artefacts removed (plan §10 step 3).
 
-    `failure_rate` is the share of all test queries that failed (in %); the audited failures are a
-    random sample of them, so the artefact share found in the sample is applied to all failures.
+    `failure_rate` is the share of all test queries that failed (in %). The audited failures are a random
+    sample of all `n_failures`, so the artefact share found in the sample is applied to all failures; the
+    range covers only sampling (finite-population corrected, so it shrinks to nothing when every failure
+    was tagged), not disagreement about the tags themselves.
     """
     cats = categories(tagged)
     counts = cats.value_counts().reindex(list(CATEGORIES), fill_value=0)
     table = pd.DataFrame({"category": [CATEGORIES[c] for c in counts.index], "count": counts.values,
                           "%": (counts.values / max(len(cats), 1) * 100).round(1)}, index=counts.index)
     artefact = float(cats.isin(ARTEFACTS).mean()) if len(cats) else 0.0
-    se = np.sqrt(artefact * (1 - artefact) / max(len(cats), 1))
+    n = max(len(cats), 1)
+    se = np.sqrt(artefact * (1 - artefact) / n * max(n_failures - n, 0) / max(n_failures - 1, 1))
     real = lambda share: 100 - failure_rate * (1 - share)
     return table[table["count"] > 0], {
         "tagged": len(cats), "artefact share %": artefact * 100,
         "R@10 as measured": 100 - failure_rate,
         "R@10 without artefacts": real(artefact),
-        "95% range": (real(max(artefact - 1.96 * se, 0)), real(min(artefact + 1.96 * se, 1))),
+        "sampling range": (real(max(artefact - 1.96 * se, 0)), real(min(artefact + 1.96 * se, 1))),
     }
