@@ -27,6 +27,9 @@ DEVICE_NAMES = {"mps": "Apple GPU", "cuda": "NVIDIA GPU", "cpu": "CPU"}
 UI_EVERY = 0.4       # seconds between progress updates in the browser
 PREVIEW_EVERY = 2.0  # seconds between refreshes of the "just indexed" strip
 
+THEME_PATH = Path(__file__).with_name("midnight.json")
+THEME = gr.Theme.load(str(THEME_PATH)) if THEME_PATH.exists() else gr.themes.Default()
+
 CSS = """
 .fyp-card {border: 1px solid var(--border-color-primary); border-left-width: 5px; border-radius: var(--radius-lg);
            padding: 12px 16px; background: var(--block-background-fill);}
@@ -218,6 +221,7 @@ class SearchApp:
         blocks = {"title": "FindYourPhoto"}
         if _accepts(gr.Blocks.__init__, "css"):  # Gradio 5; Gradio 6 takes css in launch()
             blocks["css"] = CSS
+            blocks["theme"] = THEME
         with gr.Blocks(**blocks) as demo:
             gr.Markdown("# FindYourPhoto\nDescribe a photo in one sentence to find it. "
                         "Everything runs on this computer; no photo leaves it.")
@@ -304,6 +308,7 @@ class SearchApp:
 def launch(demo: gr.Blocks, **kwargs) -> None:
     if _accepts(gr.Blocks.launch, "css"):
         kwargs["css"] = CSS
+        kwargs["theme"] = THEME
     demo.launch(**kwargs)
 
 
