@@ -18,4 +18,6 @@ models/
 study_gallery/
 .findyourphoto/
 benchmark.json
+study_logs/
+study_gallery_key.csv
 .DS_Store

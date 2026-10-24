@@ -10,7 +10,8 @@ Deep Learning final project (COMP6826001).
 src/         shared code used by every notebook
 notebooks/   one notebook per stage, run on Google Colab
 configs/     one YAML per training run (baseline and experiments)
-app/         offline search app (runs on a laptop CPU)
+app/         offline search app and user-study mode (runs on a laptop)
+docs/        user-study protocol
 ```
 
 Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/`. Git holds code only.
@@ -31,6 +32,7 @@ Data, checkpoints and results live on Google Drive under `MyDrive/FindYourPhoto/
 | `04_finetune` | L4 GPU | Baseline and experiments E1–E6 from `configs/`, with a pilot mode for timing |
 | `05_export_and_index` | L4 GPU | Export the final and fast models for the app, pre-index the user-study gallery, pack both for download |
 | `06_error_analysis` | any (GPU faster) | Query slices, colour-word check, paired bootstrap, failure audit pages for manual tagging |
+| `07_user_study_analysis` | L4 GPU | Search vs browsing, questionnaire, memory queries re-ranked by four models, query wording vs captions |
 
 Run them in order. Each notebook reads only what earlier notebooks saved to Drive.
 
@@ -83,3 +85,11 @@ Paste a folder path, pick a model (**Accurate** = fine-tuned SigLIP 2, **Fast** 
 python -m app.benchmark --models models --photos study_gallery --n 200
 ```
 It times both models on the CPU and, on a Mac, on the Apple GPU, and saves `benchmark.json`.
+
+## User study (plan §12)
+
+The study runs on the experimenter's laptop with the 10k study gallery. Download `study_gallery_key.csv` from `MyDrive/FindYourPhoto/data/meta/` into the repository folder (it says which photos are the targets, so keep it away from participants), then:
+```
+python -m app.study --models models --gallery study_gallery --key study_gallery_key.csv
+```
+Each participant gets a practice round, 6 search rounds and 2 browsing rounds, then a short questionnaire; everything is saved in `study_logs/`. The full procedure, consent text and script are in [docs/user_study.md](docs/user_study.md). Afterwards copy `study_logs` to `MyDrive/FindYourPhoto/results/user_study/logs/` and run notebook 07.

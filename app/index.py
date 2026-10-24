@@ -178,6 +178,15 @@ class PhotoIndex:
         top = top[np.argsort(-scores[top])]
         return [(self.folder / paths[i], float(scores[i])) for i in top]
 
+    def rank(self, vector: np.ndarray, path: Path) -> int | None:
+        """1-based position of `path` when all photos are sorted by similarity to `vector`."""
+        paths, matrix = self.embeddings()
+        rel = Path(path).relative_to(self.folder).as_posix()
+        if rel not in paths:
+            return None
+        scores = matrix @ vector.astype(np.float32)
+        return int((scores > scores[paths.index(rel)]).sum()) + 1
+
     def vector(self, path: Path) -> np.ndarray | None:
         """Stored embedding of one photo, for "find similar"."""
         rel = Path(path).relative_to(self.folder).as_posix()
