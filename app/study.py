@@ -474,6 +474,9 @@ def build_ui(study: Study) -> gr.Blocks:
 
 def study_targets(key_csv: Path, gallery: Path) -> list[str]:
     """Gallery files that are Flickr30k test images (the only possible targets, plan §12.1)."""
+    if not key_csv.exists():
+        raise SystemExit(f"{key_csv} not found. Download study_gallery_key.csv from "
+                         "MyDrive/FindYourPhoto/data/meta/ into this folder, or pass its location with --key.")
     with open(key_csv) as f:
         files = [row["file"] for row in csv.DictReader(f) if row["image_id"].startswith("f_")]
     missing = [name for name in files if not (gallery / name).exists()]
