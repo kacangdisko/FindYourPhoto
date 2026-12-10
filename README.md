@@ -4,6 +4,18 @@ Search a large, badly named photo archive with one English sentence. The project
 
 Deep Learning final project (COMP6826001).
 
+## Quick Start (No Terminal Needed)
+
+[![Download for macOS](https://img.shields.io/badge/Download_for_macOS-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/kacangdisko/FindYourPhoto/releases/latest/download/FindYourPhoto-App.zip)
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/kacangdisko/FindYourPhoto/releases/latest/download/FindYourPhoto-App.zip)
+
+1. Click your platform button above to download `FindYourPhoto-App.zip`, then unzip it anywhere on your computer.
+2. Open the unzipped `FindYourPhoto` folder and launch the app:
+   - **macOS:** Double-click **`Start FindYourPhoto (Mac).command`** (on the very first launch, right-click the file and choose **Open** if macOS asks to confirm).
+   - **Windows:** Double-click **`Start FindYourPhoto (Windows).bat`** (if Windows SmartScreen appears on the first launch, click **More info** then **Run anyway**).
+
+The first launch automatically sets up Python, installs required libraries, and downloads the photo search models (~1 GB) from [GitHub Releases](https://github.com/kacangdisko/FindYourPhoto/releases/latest). After that, double-clicking opens FindYourPhoto in seconds and everything runs completely offline on your computer.
+
 ## Layout
 
 ```
@@ -48,7 +60,9 @@ Both datasets are for research and non-commercial use.
 
 Everything runs offline once installed: no internet, no Colab. On an Apple Silicon Mac the app uses the built-in GPU (MPS) when it can and falls back to the CPU otherwise.
 
-### macOS (Apple Silicon)
+For most users, see **Quick Start (No Terminal Needed)** above and simply double-click `Start FindYourPhoto (Mac).command` or `Start FindYourPhoto (Windows).bat`.
+
+### Manual setup (macOS, Windows, or Linux)
 
 1. **Python:** install Python 3.12 from [python.org](https://www.python.org/downloads/macos/) (or `brew install python@3.12`).
 2. **Code:** on GitHub, open this repository → **Code → Download ZIP**, and unzip it (or `git clone` it if you have git set up with access to the repository).
@@ -60,24 +74,27 @@ Everything runs offline once installed: no internet, no Colab. On an Apple Silic
    pip install -r app/requirements.txt
    pip install pillow-heif
    ```
-   (`pillow-heif` lets the app read iPhone HEIC photos.)
-4. **Models and study gallery:** download `models.zip` and `study_gallery.zip` from `MyDrive/FindYourPhoto/deploy/` and unzip both inside the repository folder, so that `models/accurate`, `models/fast` and `study_gallery/` sit next to `app/`.
+   (`pillow-heif` lets the app read iPhone HEIC photos. On Windows or Linux without CUDA, install CPU PyTorch with `pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu` and activate with `.venv\Scripts\activate` on Windows.)
+4. **Models and study gallery:** download `models.zip` (from [GitHub Releases](https://github.com/kacangdisko/FindYourPhoto/releases/latest) or `MyDrive/FindYourPhoto/deploy/`) and unzip it inside the repository folder so that `models/accurate` and `models/fast` sit next to `app/`.
 5. **Start:**
    ```
    source .venv/bin/activate   # once per new Terminal window
-   python -m app.main --models models
+   python -m app.launcher
    ```
-   A browser tab opens. To get a folder's path in Finder, select the folder and press **Option-Command-C**, then paste it into the app.
-
-### Windows or Linux
-
-Same steps, but install the CPU build of PyTorch with
-`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`
-and activate the environment with `.venv\Scripts\activate` (Windows) or `source .venv/bin/activate` (Linux).
+   A browser tab opens automatically.
 
 ### Using it
 
-Paste a folder path, pick a model (**Accurate** = fine-tuned SigLIP 2, **Fast** = fine-tuned CLIP B/32), press **Open folder**, then describe a photo. A status panel shows each step (loading the model, looking for photos, checking for changes, indexing) with a progress bar, speed and time left, and **Pause indexing** stops safely so the next **Open folder** continues where it left off. The first visit embeds every photo; the index is saved in a hidden `.findyourphoto` folder inside the photo folder, so later visits only process new or changed photos, and copying the folder elsewhere keeps the index. The study gallery comes pre-indexed. Add `--device cpu` to force the CPU.
+Click **Choose folder…** to pick a photo folder from Finder or File Explorer (it opens and scans automatically), choose **Best accuracy** or **Faster setup**, then describe the photo you are looking for. Use the **Photos to show** buttons (`10`, `20`, `30`, `50`) above the gallery to adjust how many matches appear, and click any photo to find similar ones or open it in Finder / File Explorer. The first scan prepares every photo once and saves progress in a hidden `.findyourphoto` folder inside your photo folder, so later visits only scan new or changed photos. Add `--device cpu` when running `python -m app.main --models models --device cpu` to force the CPU.
+
+### Publishing a clean release on GitHub (maintainer step)
+
+To update the one-click download package on GitHub Releases:
+
+1. Build the clean end-user app bundle: `python -m app.pack_release` (creates `FindYourPhoto-App.zip`, ~32 KB).
+2. If models changed, zip your local `models/` folder: `zip -r models.zip models`.
+3. On GitHub, open **Releases → Draft a new release** (or edit your latest release), attach both `FindYourPhoto-App.zip` and `models.zip` in the **Attach binaries** box, and publish.
+4. Both launchers automatically fetch `models.zip` from `releases/latest/download/models.zip` whenever `models/` is not yet present.
 
 ### Speed measurement for the report (plan §11.3)
 
